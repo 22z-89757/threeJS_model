@@ -1,0 +1,37 @@
+# Local work stays outside the shared workflow.
+/three/src/assets/*
+!/three/src/assets/.gitkeep
+/export/
+/renders/
+/reference/
+/work/
+*.glb
+*.gltf
+*.bin
+*.fbx
+*.blend*
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.hdr
+*.exr
+*.ktx2
+
+# Build products and per-machine settings
+node_modules/
+dist/
+.vite/
+.npm-cache/
+*.log
+.env
+.env.*
+.npmrc
+*.pem
+*.key
+.codex/
+.idea/
+.vscode/
+AGENTS.override.md
+.DS_Store
+Thumbs.db

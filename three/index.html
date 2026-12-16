@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GLB 本地预览</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./src/viewer.css">
+</head>
+<body>
+  <input type="file" id="file" accept=".glb" hidden>
+  <header hidden>
+    <div><strong id="name"></strong><small id="size"></small></div>
+    <button type="button" data-open>更换模型</button>
+  </header>
+  <main>
+    <section id="empty">
+      <svg width="78" height="86" viewBox="0 0 78 86" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+        <path fill="#e1f4ef" d="M39 3 74 23 39 43 4 23Z"/>
+        <path fill="#b6dfd4" d="M39 43 74 23V63L39 83Z"/>
+        <path fill="#fff" d="M39 43 4 23V63L39 83Z"/>
+        <path stroke-dasharray="4 4" d="M39 3V43M4 63 39 43 74 63" opacity=".45"/>
+      </svg>
+      <h1>拖入 GLB 模型</h1>
+      <p>选择导出的自包含 GLB 文件，仅在本机预览。</p>
+      <button type="button" data-open>选择文件</button>
+    </section>
+    <div id="status" role="status"></div>
+  </main>
+  <footer hidden>
+    <div id="motion" hidden>
+      <select aria-label="选择动画"></select>
+      <button type="button" id="play">播放</button>
+    </div>
+    <nav aria-label="切换视角">
+      <button data-view="angle">斜视</button>
+      <button data-view="front">正面</button>
+      <button data-view="side">侧面</button>
+      <button data-view="top">俯视</button>
+    </nav>
+    <small>拖动旋转 · 滚轮缩放 · 右键平移 · 点击视角重新居中</small>
+  </footer>
+  <script type="module" src="./src/viewer.js"></script>
+</body>
+</html>
