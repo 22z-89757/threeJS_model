@@ -1,11 +1,5 @@
 import * as THREE from 'three';
 
-export function material(name, color, roughness = 0.86) {
-  const result = new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 });
-  result.name = name;
-  return result;
-}
-
 // Shape scale is baked into geometry; all deliverable meshes keep scale = (1, 1, 1).
 export function mesh(parent, name, geometry, surface, position = [0, 0, 0], rotation = [0, 0, 0]) {
   const result = new THREE.Mesh(geometry, surface);

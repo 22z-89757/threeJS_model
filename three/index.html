@@ -3,43 +3,106 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GLB 本地预览</title>
+  <meta name="color-scheme" content="dark">
+  <title>建模工作台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./src/viewer.css">
+  <link rel="stylesheet" href="./src/studio/style.css">
 </head>
 <body>
-  <input type="file" id="file" accept=".glb" hidden>
-  <header hidden>
-    <div><strong id="name"></strong><small id="size"></small></div>
-    <button type="button" data-open>更换模型</button>
-  </header>
-  <main>
-    <section id="empty">
-      <svg width="78" height="86" viewBox="0 0 78 86" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
-        <path fill="#e1f4ef" d="M39 3 74 23 39 43 4 23Z"/>
-        <path fill="#b6dfd4" d="M39 43 74 23V63L39 83Z"/>
-        <path fill="#fff" d="M39 43 4 23V63L39 83Z"/>
-        <path stroke-dasharray="4 4" d="M39 3V43M4 63 39 43 74 63" opacity=".45"/>
-      </svg>
-      <h1>拖入 GLB 模型</h1>
-      <p>选择导出的自包含 GLB 文件，仅在本机预览。</p>
-      <button type="button" data-open>选择文件</button>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 36 36" width="33" height="33" aria-hidden="true"><path fill="#ff9155" d="M18 1 34 10 18 19 2 10Z"/><path fill="#ff7134" d="M2 12.6 16.9 21v14L2 26.4Z"/><path fill="#e9571c" d="M34 12.6 19.1 21v14L34 26.4Z"/><path fill="#16181c" d="m10 10 8-4.4 8 4.4-8 4.6z"/></svg>
+    建模工作台
+  </div>
+  <div class="crumb"><i data-icon="FolderOpen"></i><button id="project-name" title="查看项目详情">本地项目</button><i data-icon="ChevronRight"></i><span id="file-name"></span></div>
+  <div class="spacer"></div>
+  <span class="local" id="service"><b></b>本地运行</span>
+  <button id="reload" title="刷新项目"><i data-icon="RefreshCw"></i></button>
+  <button id="help" title="操作帮助"><i data-icon="CircleHelp"></i></button>
+  <button id="create" class="primary"><i data-icon="Plus"></i>新建项目</button>
+</header>
+<main>
+  <aside id="left">
+    <section class="library">
+      <h2><i data-icon="Boxes"></i>项目库 <small id="count"></small>
+        <button id="trash" title="项目回收站"><i data-icon="RotateCcw"></i>回收站</button>
+      </h2>
+      <label class="search"><i data-icon="Search"></i><input type="search" id="search" placeholder="搜索项目" aria-label="搜索项目"><kbd>/</kbd></label>
+      <div id="list"></div>
     </section>
-    <div id="status" role="status"></div>
-  </main>
-  <footer hidden>
-    <div id="motion" hidden>
-      <select aria-label="选择动画"></select>
-      <button type="button" id="play">播放</button>
+    <section class="scene-panel">
+      <h2><i data-icon="ListTree"></i>场景层级<span class="spacer"></span><button id="show-all" title="显示全部网格"><i data-icon="Eye"></i></button></h2>
+      <div id="tree"></div>
+    </section>
+  </aside>
+  <div id="center">
+    <section id="viewport">
+      <div id="compare" hidden><img alt="对比原图"><span></span><button title="关闭对比"><i data-icon="X"></i></button></div>
+      <div id="stage">
+        <div id="empty"></div>
+        <div class="top-tools">
+          <div class="tools" id="modes">
+            <button data-mode="surface" aria-pressed="true"><i data-icon="Blend"></i>材质</button>
+            <button data-mode="clay"><i data-icon="Box"></i>白模</button>
+            <button data-mode="wire"><i data-icon="Waypoints"></i>线框</button>
+          </div>
+          <div class="tools">
+            <button id="light-toggle" title="旋转光源（Shift + 左键拖动）" aria-label="光照" aria-controls="light-panel" aria-expanded="false" aria-pressed="false"><i data-icon="Sun"></i><span>光照</span></button>
+            <button id="compare-btn" title="与参考图并排对比"><i data-icon="Columns2"></i><span>对比</span></button>
+            <button id="grid" title="显示或隐藏网格" aria-pressed="true"><i data-icon="Grid3X3"></i></button>
+            <button id="focus" title="放大视口 (F)"><i data-icon="Maximize"></i></button>
+          </div>
+        </div>
+        <div id="axes"></div>
+        <section id="light-panel" aria-label="光照设置" hidden>
+          <div class="light-head">
+            <strong><i data-icon="Sun"></i>主光源</strong>
+            <button id="light-reset" title="恢复默认光照"><i data-icon="RotateCcw"></i>重置</button>
+            <button id="light-close" title="退出光照调节"><i data-icon="X"></i></button>
+          </div>
+          <p>拖动视口，左右转向，上下调高度</p>
+          <label>水平角<input id="light-azimuth" type="range" min="0" max="360" step="1"><output for="light-azimuth"></output></label>
+          <label>仰角<input id="light-elevation" type="range" min="1" max="89" step="1"><output for="light-elevation"></output></label>
+          <label>强度<input id="light-intensity" type="range" min="0" max="6" step="0.05"><output for="light-intensity"></output></label>
+          <button id="light-auto" aria-pressed="false"><i data-icon="Orbit"></i><span>自动旋转</span></button>
+        </section>
+        <div id="trial" hidden><span></span><button id="undo-trial">还原全部</button></div>
+        <div class="bottom-tools">
+          <div class="tools" id="angles">
+            <button data-view="angle">斜视</button><button data-view="front">正面</button>
+            <button data-view="side">侧面</button><button data-view="top">俯视</button>
+            <button data-view="bottom">仰视</button><button data-view="back">背面</button>
+          </div>
+          <div class="tools"><button id="reset" title="重置视角 (R)"><i data-icon="RotateCcw"></i></button></div>
+        </div>
+        <div class="tools" id="motion" hidden><button id="play"></button><select aria-label="动画片段"></select></div>
+      </div>
+    </section>
+    <section id="dock">
+      <nav>
+        <button data-tab="steps" aria-pressed="true"><i data-icon="Layers"></i>制作流程</button>
+        <button data-tab="reference"><i data-icon="Images"></i>参考图</button>
+        <button data-tab="history"><i data-icon="History"></i>历史版本</button>
+        <button data-tab="report"><i data-icon="FileCheck2"></i>验证报告</button>
+        <span class="spacer"></span><button id="fold" title="折叠或展开面板"><i data-icon="ChevronDown"></i></button>
+      </nav>
+      <div id="content"></div>
+    </section>
+  </div>
+  <aside id="right">
+    <div id="inspector"><section id="info"></section><section id="materials"></section></div>
+    <div id="actions">
+      <button id="reveal" class="secondary" disabled title="打开 GLB 位置"><i data-icon="FolderOpen"></i>打开 GLB 位置</button>
+      <a id="download" class="primary" download><i data-icon="Download"></i>导出 GLB</a>
     </div>
-    <nav aria-label="切换视角">
-      <button data-view="angle">斜视</button>
-      <button data-view="front">正面</button>
-      <button data-view="side">侧面</button>
-      <button data-view="top">俯视</button>
-    </nav>
-    <small>拖动旋转 · 滚轮缩放 · 右键平移 · 点击视角重新居中</small>
-  </footer>
-  <script type="module" src="./src/viewer.js"></script>
+  </aside>
+</main>
+<footer>
+  <span id="activity"></span><span class="spacer"></span>
+  <span><i data-icon="Mouse"></i>左键旋转</span><span>滚轮缩放</span><span>右键平移</span>
+</footer>
+<dialog id="modal"><div id="modal-content"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="./src/studio/app.js"></script>
 </body>
 </html>

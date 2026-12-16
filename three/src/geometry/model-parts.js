@@ -10,18 +10,6 @@ export function group(parent, name, x = 0, y = 0, z = 0, yaw = 0) {
   return node;
 }
 
-export function surfaces() {
-  const cache = new Map();
-  return (name, color, properties = {}) => {
-    if (!cache.has(name)) {
-      const material = new THREE.MeshStandardMaterial({ color, roughness: 0.79, ...properties });
-      material.name = name;
-      cache.set(name, material);
-    }
-    return cache.get(name);
-  };
-}
-
 export function box(parent, name, material, x, y, z, w, h, d, rz = 0) {
   return mesh(parent, name, new THREE.BoxGeometry(w, h, d), material, [x, y, z], [0, 0, rz]);
 }

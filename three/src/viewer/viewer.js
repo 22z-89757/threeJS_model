@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { checkContainer, loader } from './container.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { disposeAsset } from './core/export.js';
+import './viewer.css';
 
 const $ = selector => document.querySelector(selector);
-const stage = $('main'), input = $('#file'), status = $('#status'), clips = $('select');
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36);
-const directions = { angle: [1, .65, 1.35], front: [0, 0, 1], side: [1, 0, 0], top: [0, 1, .00001] };
-let renderer, controls, model, sphere, mixer, playing, view, requestId = 0;
+const stage = $('main'), status = $('#status'), clips = $('select');
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(23);
+const directions = {
+  angle: [-.5, .55, 1], front: [0, 0, 1], side: [1, 0, 0],
+  top: [0, 1, .00001], bottom: [0, -1, .00001], back: [0, 0, -1]
+};
+let renderer, controls, model, sphere, boundsSize, mixer, playing, view;
 
 function draw() {
   renderer.render(scene, camera);
@@ -40,8 +43,17 @@ function markView(id) {
 
 function frame(id) {
   const { center, radius } = sphere;
-  const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
-  const distance = 1.08 * radius / Math.sin(half);
+  // Fit all eight box corners in camera space, even for wide or very thin objects.
+  const slope = Math.tan(camera.fov * Math.PI / 360);
+  camera.position.set(...directions[id]).normalize().add(center);
+  camera.lookAt(center);
+  const inverse = camera.quaternion.clone().invert();
+  let distance = radius * .1;
+  for (const x of [-.5, .5]) for (const y of [-.5, .5]) for (const z of [-.5, .5]) {
+    const point = new THREE.Vector3(x, y, z).multiply(boundsSize).applyQuaternion(inverse);
+    const extent = Math.max(Math.abs(point.x) / camera.aspect, Math.abs(point.y));
+    distance = Math.max(distance, point.z + 1.12 * extent / slope);
+  }
   camera.near = radius / 1000;
   camera.far = distance * 12;
   camera.updateProjectionMatrix();
@@ -81,78 +93,44 @@ function selectClip() {
   play(true);
 }
 
-// Reject external resources before parsing, including unused references.
-function checkContainer(bytes) {
-  const data = new DataView(bytes);
-  if (data.byteLength < 20 || data.getUint32(0, true) !== 0x46546c67 ||
-      data.getUint32(4, true) !== 2 || data.getUint32(8, true) !== data.byteLength ||
-      data.getUint32(16, true) !== 0x4e4f534a) throw new Error('Invalid GLB header');
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, data.getUint32(12, true))));
-  const resources = [...(json.images ?? []), ...(json.buffers ?? [])];
-  return resources.every(item => item.uri === undefined || /^data:/i.test(item.uri));
-}
-
-const loader = new GLTFLoader(new THREE.LoadingManager().setURLModifier(url => {
-  if (!/^(data|blob):/i.test(url)) throw new Error('External resources are disabled');
-  return url;
-}));
-
-async function openFile(file) {
-  if (!file) return;
-  const id = ++requestId;
-  if (!/\.glb$/i.test(file.name)) {
-    status.textContent = '请选择 .glb 文件。';
-    return;
-  }
+async function loadPreview() {
   status.textContent = '正在读取模型…';
-  let next;
   try {
-    const bytes = await file.arrayBuffer();
-    if (id !== requestId) return;
+    const embedded = $('#embedded-glb');
+    const bytes = Uint8Array.from(atob(embedded.textContent), char => char.charCodeAt(0)).buffer;
     if (!checkContainer(bytes)) {
       status.textContent = '文件引用了外部资源，请先导出自包含的 GLB。';
+      stage.dataset.ready = 'false';
       return;
     }
-    next = await loader.parseAsync(bytes, '');
-    if (id !== requestId) return;
-    next.scene.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(next.scene, true);
-    const bounds = box.getBoundingSphere(new THREE.Sphere());
-    if (!(bounds.radius > 0 && Number.isFinite(bounds.radius))) throw new Error('Invalid bounds');
-    if (!renderer) setup();
-    play(false);
-    if (model) {
-      scene.remove(model.scene);
-      disposeAsset(model.scene);
-    }
-    model = next;
-    next = null;
-    sphere = bounds;
+    model = await loader.parseAsync(bytes, '');
+    model.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model.scene, true);
+    sphere = box.getBoundingSphere(new THREE.Sphere());
+    if (!(sphere.radius > 0 && Number.isFinite(sphere.radius))) throw new Error('Invalid bounds');
+    setup();
     scene.add(model.scene);
-    $('#empty').hidden = true;
     $('header').hidden = $('footer').hidden = false;
-    $('#name').textContent = file.name;
-    const size = box.getSize(new THREE.Vector3()).toArray().map(n => Number(n.toPrecision(4)));
+    $('#name').textContent = embedded.dataset.name;
+    boundsSize = box.getSize(new THREE.Vector3());
+    const size = boundsSize.toArray().map(n => Number(n.toPrecision(4)));
     $('#size').textContent = '宽 × 高 × 深　' + size.join(' × ') + ' 米';
     $('#motion').hidden = !model.animations.length;
     clips.replaceChildren(...model.animations.map((clip, i) => new Option(clip.name || '动作 ' + (i + 1))));
     mixer = new THREE.AnimationMixer(model.scene);
     markView('angle');
     resize();
-    if (model.animations.length) selectClip();
+    if (model.animations.length && !document.body.classList.contains('capture')) selectClip();
+    stage.dataset.ready = 'true';
     status.textContent = '';
   } catch (error) {
-    if (id === requestId) status.textContent = '预览失败，请检查 GLB 文件和浏览器的 WebGL 2 支持。';
+    status.textContent = '预览失败，请检查 GLB 文件和浏览器的 WebGL 2 支持。';
+    stage.dataset.ready = 'false';
     console.error(error);
-  } finally {
-    if (next?.scene) disposeAsset(next.scene);
   }
 }
 
-for (const button of document.querySelectorAll('[data-open]')) button.onclick = () => input.click();
 for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => frame(button.dataset.view);
-input.onchange = () => { openFile(input.files[0]); input.value = ''; };
-window.ondragover = event => event.preventDefault();
-window.ondrop = event => { event.preventDefault(); openFile(event.dataTransfer.files[0]); };
 clips.onchange = selectClip;
 $('#play').onclick = () => play(!playing);
+loadPreview();

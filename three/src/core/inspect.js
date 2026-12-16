@@ -10,6 +10,7 @@ export function inspectAsset(root) {
   const materials = new Set(), geometries = new Set();
   const errors = [], names = new Set();
   let meshes = 0, triangles = 0, vertices = 0, instances = 0, storedTriangles = 0;
+  let planar = true;
   root.traverse((object) => {
     if (!object.visible || object.isCamera || object.isLight || object.isLine || object.isPoints || object.isSprite) {
       errors.push(`Hidden or preview object in asset: ${object.name}`);
@@ -20,6 +21,7 @@ export function inspectAsset(root) {
     }
     names.add(object.name);
     meshes++;
+    if (object.userData.planarSurface !== true) planar = false;
     if (!object.scale.equals(new Vector3(1, 1, 1))) errors.push(`Unbaked scale: ${object.name}`);
     const geometry = object.geometry;
     const positions = geometry.getAttribute('position');
@@ -55,7 +57,10 @@ export function inspectAsset(root) {
     for (const surface of Array.isArray(object.material) ? object.material : [object.material]) materials.add(surface.uuid);
   });
   if (!meshes) errors.push('Asset contains no meshes.');
-  if (!dimensions.every((value) => Number.isFinite(value) && value > 0)) errors.push('Invalid dimensions.');
+  // Explicitly marked surfaces may have one zero extent. Ordinary models
+  // still need volume, and no asset may collapse to a line or point.
+  if (!dimensions.every(Number.isFinite) ||
+      dimensions.filter(value => value > 0).length < (planar ? 2 : 3)) errors.push('Invalid dimensions.');
   if (!root.position.equals(new Vector3()) || !root.scale.equals(new Vector3(1, 1, 1)) || root.quaternion.angleTo(root.quaternion.clone().identity()) > 1e-7) errors.push('Root must have identity transform.');
   if (Math.abs(bounds.min.y) > 0.0001 || Math.abs(bounds.min.x + bounds.max.x) > 0.0001 || Math.abs(bounds.min.z + bounds.max.z) > 0.0001) errors.push('Pivot must be at the bottom centre.');
   return {

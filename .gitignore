@@ -1,37 +1,79 @@
-# Local work stays outside the shared workflow.
+# Keep all model projects and the workbench recycle bin local.
+# The shared package.json enables ES modules and preserves models/ on clone.
+/models/*
+!/models/package.json
+
+# Legacy layouts and loose project directories at the repository root.
 /three/src/assets/*
 !/three/src/assets/.gitkeep
+/assets/
+/output/
 /export/
 /renders/
+/reports/
+/versions/
 /reference/
+/textures/
 /work/
+/archive/
+/.trash/
+
+# Model and texture files saved outside a project.
 *.glb
 *.gltf
 *.bin
 *.fbx
 *.blend*
+*.obj
+*.mtl
+*.stl
+*.ply
+*.dae
+*.usdz
 *.png
 *.jpg
 *.jpeg
 *.webp
+*.avif
+*.tga
+*.tif
+*.tiff
+*.psd
 *.hdr
 *.exr
+*.ktx
 *.ktx2
 
-# Build products and per-machine settings
+# Dependencies, builds and browser tests. Keep package-lock.json in Git.
 node_modules/
 dist/
 .vite/
+.vite-temp/
 .npm-cache/
+coverage/
+playwright-report/
+test-results/
 *.log
+*.tsbuildinfo
+
+# Local configuration and credentials
 .env
 .env.*
 .npmrc
 *.pem
 *.key
+*.p12
+*.pfx
+
+# Editor, operating system and temporary workflow files
 .codex/
 .idea/
 .vscode/
 AGENTS.override.md
+.building
+*.tmp
+*.bak
+*.swp
 .DS_Store
 Thumbs.db
+Desktop.ini

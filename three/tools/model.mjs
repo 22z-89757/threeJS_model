@@ -1,117 +1,136 @@
 import './environment.mjs';
-import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, copyFileSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import validator from 'gltf-validator';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { buildAssetDefinition } from '../src/core/build-asset.js';
-import { compareAnimations, compareAssets } from '../src/core/compare.js';
-import { disposeAsset, exportGlb } from '../src/core/export.js';
-import { inspectAsset } from '../src/core/inspect.js';
+import { project, stages, loadState, update, json, readJson, save, publish,
+  outputFiles, renders, versions, migrationPlan, migrate } from './project.mjs';
+import { create } from './create.mjs';
+import { definitionFor, generate, sha256 } from './export.mjs';
+import { verify } from './verify.mjs';
+import { preview } from './preview.mjs';
+import { render } from './render.mjs';
 
+const options = {
+  create: ['mode'], migrate: [], render: ['stage', 'height', 'seed'], model: ['height', 'seed'],
+  verify: [], preview: [], deliver: ['height', 'seed']
+};
+const [command, ...args] = process.argv.slice(2);
+if (!Object.hasOwn(options, command)) throw new Error('Unknown command.');
 const { positionals, values } = parseArgs({
-  allowPositionals: true,
-  options: { verify: { type: 'boolean' }, seed: { type: 'string' }, height: { type: 'string' } }
+  args, allowPositionals: true,
+  options: Object.fromEntries(options[command].map(key => [key, { type: 'string' }]))
 });
-const [id] = positionals;
-if (positionals.length !== 1 || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id) ||
-    /^(con|prn|aux|nul|com\d|lpt\d)$/.test(id)) {
-  throw new Error('Usage: npm run model -- <model-id> [--seed 42] [--height 1.5]');
+if (positionals.length !== 1) throw new Error('Usage: npm run ' + command + ' -- <model-id>');
+const p = project(positionals[0]);
+const stage = values.stage ?? 'final';
+if (!stages.includes(stage)) throw new Error('Unknown stage. Use ' + stages.join(', '));
+const overrides = {};
+for (const key of ['seed', 'height']) {
+  if (values[key] === undefined) continue;
+  if (!values[key].trim()) throw new Error('Missing ' + key);
+  overrides[key] = Number(values[key]);
 }
-if (values.verify && (values.seed !== undefined || values.height !== undefined)) {
-  throw new Error('Verification uses the parameters saved in the manifest.');
+
+const { glb, manifest, report, html:interactive, poster } = outputFiles(p);
+
+function readExport() {
+  return { bytes: readFileSync(p.path(glb)), data: readJson(p.path(manifest)) };
 }
 
-const project = new URL('../../', import.meta.url);
-const source = `three/src/assets/${id}/index.js`;
-const entry = new URL(source, project);
-if (!existsSync(entry)) throw new Error(`Create ${source} first. See AGENTS.md.`);
-const { default: definition } = await import(entry.href);
-assert.equal(definition?.id, id, 'The model ID must match its directory.');
-assert.equal(typeof definition.build, 'function', 'Missing build(parameters).');
-assert.ok(Number.isSafeInteger(definition.defaults?.seed), 'Set an integer defaults.seed.');
+// Archive the last output before a different binary replaces it. No model code runs here.
+function archivePrevious(hash) {
+  if (!existsSync(p.path(glb))) return false;
+  const old = sha256(readFileSync(p.path(glb)));
+  if (old === hash) return false;
+  const dir = versions + '/' + Date.now() + '-' + old.slice(0, 12);
+  mkdirSync(p.path(dir));
+  for (const name of [glb, manifest, interactive, poster, report]) {
+    if (existsSync(p.path(name))) copyFileSync(p.path(name), p.path(dir + '/' + name.split('/').at(-1)));
+  }
+  return true;
+}
 
-const folder = new URL(`export/${id}/`, project);
-const file = `${id}.glb`;
-const model = new URL(file, folder);
-const manifest = new URL('manifest.json', folder);
-const reports = new URL(`renders/${id}/`, project);
-const report = new URL('validation.json', reports);
-const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-const save = (url, data) => writeFile(url, JSON.stringify(data, null, 2) + '\n');
-const metadata = (root, bytes) => ({
-  id, source, file, units: 'metres', upAxis: '+Y', pivot: 'bottom-centre',
-  parameters: root.userData.parameters, ...inspectAsset(root),
-  animations: root.animations.map(clip => ({ name: clip.name, duration: clip.duration })),
-  bytes: bytes.length, sha256: sha256(bytes)
-});
-
-async function generate() {
-  const overrides = {};
-  for (const key of ['seed', 'height']) {
-    if (values[key] !== undefined) {
-      assert.ok(values[key].trim(), `Missing ${key} value.`);
-      overrides[key] = Number(values[key]);
+async function run(state) {
+  const definition = await definitionFor(p);
+  const fromDisk = command === 'verify' || command === 'preview';
+  const asset = fromDisk ? readExport() : await generate(p, definition, overrides);
+  const { data, bytes } = asset;
+  const receipt = { sha256: data.sha256, parameters: data.parameters };
+  const changes = { lastCommand: command, lastError: null };
+  const results = new Map();
+  if (command !== 'render') {
+    const validation = await verify(p, definition, asset);
+    results.set(report, json(validation));
+    if (!fromDisk) {
+      results.set(glb, bytes);
+      results.set(manifest, json(data));
+    }
+    changes.output = receipt;
+    changes.status = 'verified';
+  }
+  if (['render', 'preview', 'deliver'].includes(command)) {
+    const html = await preview(p, bytes);
+    if (command !== 'render') results.set(interactive, html);
+    if (command !== 'preview') {
+      const views = await render(html);
+      for (const [name, png] of Object.entries(views)) {
+        results.set(renders + '/' + stage + '/' + name + '.png', png);
+      }
+      if (command === 'deliver') results.set(poster, views.angle);
+      changes.stages = { ...state.stages, [stage]: { ...receipt, views: Object.keys(views) } };
+      changes.status = command === 'deliver' ? 'delivered' : 'rendered';
+      changes.lastStage = stage;
     }
   }
-  const root = buildAssetDefinition(definition, overrides);
-  try {
-    const bytes = Buffer.from(await exportGlb(root));
-    const data = metadata(root, bytes);
-    await mkdir(folder, { recursive: true });
-    await writeFile(model, bytes);
-    await save(manifest, data);
-  } finally {
-    disposeAsset(root);
-  }
-}
-
-async function verify() {
-  const data = JSON.parse(await readFile(manifest, 'utf8'));
-  assert.ok(data.id === id && data.source === source && data.file === file, 'Wrong manifest.');
-  const bytes = await readFile(model);
-  const checksum = sha256(bytes);
-  assert.equal(checksum, data.sha256, 'GLB checksum differs from manifest.');
-  const validation = await validator.validateBytes(new Uint8Array(bytes), { uri: file, maxIssues: 100 });
-  const { numErrors, numWarnings, messages } = validation.issues;
-  assert.equal(numErrors + numWarnings, 0, JSON.stringify(messages));
-  const json = JSON.parse(bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)));
-  for (const resource of [...(json.buffers || []), ...(json.images || [])]) {
-    assert.ok(!resource.uri || resource.uri.startsWith('data:'), 'External resource in GLB.');
-  }
-
-  const root = buildAssetDefinition(definition, data.parameters);
-  let gltf;
-  try {
-    assert.deepEqual(metadata(root, bytes), data, 'Source or statistics differ from manifest.');
-    gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length), '');
-    const comparison = compareAssets(root, gltf.scene);
-    const animations = compareAnimations(root.animations, gltf.animations);
-    assert.deepEqual(comparison.errors, []);
-    assert.deepEqual(animations.errors, []);
-    if (data.parameters.height !== undefined) {
-      assert.ok(Math.abs(data.dimensions[1] - data.parameters.height) < 0.0001, 'Height differs from request.');
+  // Finish all potentially expensive work before touching the previous delivery.
+  if (results.has(glb) && archivePrevious(data.sha256)) {
+    for (const name of [interactive, poster]) {
+      if (!results.has(name)) results.set(name, null);
     }
-    assert.equal(sha256(Buffer.from(await exportGlb(root))), checksum, 'Rebuild is not deterministic.');
-    await save(report, {
-      id, status: 'passed', sha256: checksum, gltf: { numErrors, numWarnings },
-      comparison, animations, readback: inspectAsset(gltf.scene), deterministic: true
-    });
-    console.log(`PASS ${id} | ${data.dimensions.join(' x ')} m | ${data.triangles} triangles | ${data.materials} materials`);
-    console.log(`export/${id}/${file}\nexport/${id}/manifest.json\nrenders/${id}/validation.json`);
-  } finally {
-    disposeAsset(root);
-    if (gltf) disposeAsset(gltf.scene);
   }
+  if (command === 'deliver') changes.lastDelivery = receipt;
+  if (['verify', 'preview'].includes(command) && state.status === 'delivered' &&
+      state.lastDelivery?.sha256 === data.sha256) changes.status = 'delivered';
+  publish(p, results, () => {
+    if (results.has(glb) && sha256(readFileSync(p.path(glb))) !== data.sha256) throw new Error('Written GLB changed.');
+    update(p, state, changes);
+  });
+  console.log('PASS ' + command + ' ' + p.id + ' | ' + data.dimensions.join(' x ') + ' m | ' +
+    data.triangles + ' triangles | ' + data.materials + ' materials');
+  for (const [name, content] of results) if (content !== null) console.log('models/' + p.id + '/' + name);
 }
 
-await mkdir(reports, { recursive: true });
-try {
-  if (!values.verify) await generate();
-  await verify();
-} catch (error) {
-  await save(report, { id, status: 'failed', error: error.message });
-  throw error;
+if (command === 'create') {
+  create(p, values.mode ?? 'quick');
+} else {
+  if (!existsSync(p.dir)) throw new Error('Run npm run create -- ' + p.id + ' first.');
+  const lock = p.path('.building');
+  const fd = openSync(lock, 'wx');
+  let state;
+  try {
+    const current = loadState(p);
+    const plan = migrationPlan(p);
+    if (command === 'migrate') {
+      migrate(p, plan);
+      // Recheck nested paths moved into place before creating missing stage folders.
+      project(p.id);
+    } else if (plan.length) throw new Error('Run npm run migrate -- ' + p.id + ' first.');
+    for (const folder of p.folders) {
+      if (!existsSync(p.path(folder))) mkdirSync(p.path(folder));
+    }
+    if (command === 'migrate') {
+      console.log('PASS migrate ' + p.id + ' | ' + plan.length + ' directories moved');
+    } else {
+      state = current;
+      await run(state);
+    }
+  } catch (error) {
+    if (!state) throw error;
+    const errorInfo = { command, message: error.message, at: new Date().toISOString() };
+    update(p, state, { lastCommand: command, lastError: errorInfo });
+    if (command === 'verify') save(p.path(report), json({ id: p.id, status: 'failed', ...errorInfo }));
+    throw error;
+  } finally {
+    closeSync(fd);
+    unlinkSync(lock);
+  }
 }

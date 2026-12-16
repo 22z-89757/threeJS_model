@@ -8,15 +8,24 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "studio": "vite preview --host 127.0.0.1 --port 5173 --strictPort",
     "build": "vite build",
-    "model": "node tools/model.mjs",
-    "verify": "node tools/model.mjs --verify"
+    "migrate": "node tools/model.mjs migrate",
+    "create": "node tools/model.mjs create",
+    "render": "node tools/model.mjs render",
+    "model": "node tools/model.mjs model",
+    "verify": "node tools/model.mjs verify",
+    "preview": "node tools/model.mjs preview",
+    "deliver": "node tools/model.mjs deliver",
+    "test": "node --test"
   },
   "dependencies": {
+    "lucide": "1.93.0",
     "three": "0.186.1"
   },
   "devDependencies": {
     "gltf-validator": "2.0.0-dev.3.10",
+    "playwright-core": "1.66.0",
     "pngjs": "7.0.0",
     "vite": "8.3.4"
   }
