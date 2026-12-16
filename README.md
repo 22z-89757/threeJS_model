@@ -1,22 +1,16 @@
 # Three.js AI 建模工作流
 
-把仓库交给能读写项目文件、运行终端命令的 AI 编程助手，描述要做的物体。助手编写可修改的 Three.js 源码，工具在本地导出 GLB、回读验证并生成报告。仓库从空目录开始，不附带模型、贴图或模型列表。
+用一句话描述想做的模型，选好参考图，最后验收成品。工作流使用 Three.js 建模，在本地导出并验证 GLB。
 
 ## 第一次使用
 
-1. 安装 Node.js 22.12.0 或更高版本。用自己的 AI 助手打开仓库根目录。服务商和账号在助手中配置，无需把密钥写进仓库。
-2. 请助手先读 [AGENTS.md](AGENTS.md)，再说明物体、风格、尺寸、用途以及哪些部分要能单独调整。有参考图时可放入本地 `reference/`。
-3. 让助手完成建模、导出和验证。下方是一条可以直接使用的请求，换成自己的需求即可。
+安装 Node.js 22.12.0 或更高版本，用自己的 AI 编程助手打开仓库根目录。让助手读取 [AGENTS.md](AGENTS.md)，然后说出需求。
 
 ```text
-Read AGENTS.md and follow the local Three.js workflow.
-Create an original ceramic vase, 0.32 m tall, with a narrow neck,
-a rounded rim and a matte blue glaze. Use the ID ceramic-vase.
-Install dependencies if needed, generate and verify the GLB,
-then give me the output paths and local preview instructions.
+Create a 32 cm tall ceramic vase with a narrow neck and a matte blue glaze.
 ```
 
-之后可以继续描述要修改的部位。沿用同一个 ID 会更新该模型。需要保留两个版本时，给新版本另取 ID。
+父代理会找三张参考图。你可以选一张，也可以选 A 的造型和 C 的风格。确认一次后，子代理负责建模，父代理负责美术监督，最后由你验收。
 
 ## 本地命令
 
