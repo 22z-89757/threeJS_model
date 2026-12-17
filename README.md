@@ -31,4 +31,26 @@
 
 感觉使用这个工作台的时候只要充分发挥想象力就行了。GPT， mega cook on this model（
 
+## 工作台截图
 
+### 平底锅模型
+
+材质视图中可以查看成品、场景层级和模型数据，底部展示从参考图到成品的制作过程。
+
+![平底锅的材质预览、场景层级和制作流程](docs/screenshots/frying-pan-material.png)
+
+切换到线框视图，比较两个版本的网格密度。
+
+| 原版 · 40,488 个三角面 | 低面数版 · 992 个三角面 |
+| --- | --- |
+| ![平底锅原版线框](docs/screenshots/frying-pan-wireframe.png) | ![平底锅低面数版线框](docs/screenshots/frying-pan-low-poly.png) |
+
+### 石子路面与贴图管理
+
+石子路面只有 4 个顶点、2 个三角面。颜色贴图呈现石子的纹理，法线贴图让平面在光照下呈现凹凸感。
+
+![石子路面在单个平面上的材质效果](docs/screenshots/pebble-path-material.png)
+
+在贴图管理中可以预览 GLB 内嵌的法线贴图，查看分辨率、UV 通道和关联的材质与网格。
+
+![石子路面的法线贴图及其关联材质与网格](docs/screenshots/pebble-path-normal.png)
