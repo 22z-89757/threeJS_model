@@ -6,15 +6,11 @@ where npm >nul 2>nul || (
   pause
   exit /b 1
 )
-if not exist "node_modules\vite\package.json" goto install
-if not exist "node_modules\lucide\package.json" goto install
-if exist "node_modules\playwright-core\package.json" goto launch
-:install
-(
+node tools/check-deps.mjs
+if errorlevel 1 (
   call npm ci
   if errorlevel 1 goto failed
 )
-:launch
 call npm run dev -- --open
 if not errorlevel 1 exit /b 0
 :failed
