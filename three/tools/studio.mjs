@@ -1,6 +1,7 @@
 import { createReadStream, lstatSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import childProcess from 'node:child_process';
 import { create } from './create.mjs';
 import { emptyTrash, trashProject, trashedProjects, restoreProject } from './trash.mjs';
@@ -98,12 +99,26 @@ async function revealGlb(p, version = '') {
   const { glb } = outputFiles(p,version);
   if (!existing(p,glb)) fail('该版本的 GLB 文件不存在，请刷新项目。',404);
   const file = p.path(glb);
+  if (process.platform === 'win32') {
+    const shell = join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+    const script = fileURLToPath(new URL('./reveal-windows.ps1', import.meta.url));
+    try {
+      // Hide only the helper console. The shell owns the visible Explorer window.
+      await new Promise((resolve,reject) => {
+        childProcess.execFile(shell, ['-NoProfile','-NonInteractive','-STA','-File',script,file],
+          { windowsHide:true, timeout:10000 }, error => error ? reject(error) : resolve());
+      });
+      return { id:p.id };
+    } catch {
+      // Some Windows installations disallow PowerShell scripts.
+    }
+  }
   const [command, args] = process.platform === 'win32'
     ? [join(process.env.SystemRoot,'explorer.exe'), ['/select,',file]]
     : process.platform === 'darwin' ? ['open',['-R',file]] : ['xdg-open',[dirname(file)]];
-  // Explorer may stay open. Only wait for the OS to start the file manager.
+  // The file manager may stay open. Only wait for the OS to start it.
   await new Promise((resolve,reject)=>{
-    const child = childProcess.spawn(command,args,{ stdio:'ignore', windowsHide:true });
+    const child = childProcess.spawn(command,args,{ stdio:'ignore', windowsHide:false });
     child.once('error',()=>reject(new Error('无法打开文件管理器。')));
     child.once('spawn',()=>{ child.unref(); resolve(); });
   });

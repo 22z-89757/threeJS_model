@@ -32,6 +32,9 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   const button = selector => page.locator(selector).click();
   const wait = selector => page.waitForSelector(selector, { timeout:45000 });
   const reveal = async expected=>{
+    let blocked = false;
+    const helper = process.platform==='win32' && t.mock.method(childProcess, 'execFile',
+      (_command, _args, _options, done) => done(blocked ? new Error('Script blocked') : null));
     const mock = t.mock.method(childProcess, 'spawn', ()=>{
       const child = new EventEmitter();
       child.unref = ()=>{};
@@ -42,13 +45,28 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
       const response = page.waitForResponse(base+'/api/reveal');
       await button('#reveal');
       assert.equal((await response).status(),200);
-      const [command,args] = mock.mock.calls[0].arguments;
+      if (helper) {
+        const [shell,params,options] = helper.mock.calls[0].arguments;
+        assert.ok(shell.endsWith('powershell.exe'));
+        assert.deepEqual(params.slice(-3),['-File',fileURLToPath(new URL('../tools/reveal-windows.ps1', import.meta.url)),expected]);
+        assert.equal(options.windowsHide,true);
+        assert.equal(mock.mock.callCount(),0);
+        blocked = true;
+        const fallback = page.waitForResponse(base+'/api/reveal');
+        await button('#reveal');
+        assert.equal((await fallback).status(),200);
+      }
+      const [command,args,options] = mock.mock.calls[0].arguments;
       if (process.platform==='win32') {
         assert.ok(command.endsWith('explorer.exe'));
         assert.deepEqual(args,['/select,',expected]);
+        assert.equal(options.windowsHide,false);
       } else if (process.platform==='darwin') assert.deepEqual(args,['-R',expected]);
       else assert.deepEqual(args,[join(expected,'..')]);
-    } finally { mock.mock.restore(); }
+    } finally {
+      if (helper) helper.mock.restore();
+      mock.mock.restore();
+    }
   };
   const cli = fileURLToPath(new URL('../tools/model.mjs',import.meta.url));
   const run = async command => {
