@@ -11,20 +11,24 @@ const dimensions = image => image.width + ' × ' + image.height;
 const property = (name,value) => `<div class="row"><span>${name}</span><strong>${esc(value)}</strong></div>`;
 
 export function texturePanel(model, options) {
-  const items = model.textures;
-  if (!items.length) {
+  const groups = {
+    glb:model.textures.filter(item=>item.origin==='glb'),
+    shader:model.textures.filter(item=>item.origin==='shader')
+  };
+  if (!model.textures.length) {
     modal('贴图管理',`<div class="tx-empty">${icon('FileImage')}<h3>当前模型没有贴图</h3>
-      <p>模型可以只使用材质参数和顶点色。构建带贴图的 GLB 后，图片会出现在这里。</p></div>`);
+      <p>模型可以只使用材质参数和顶点色。交付贴图后，图片会出现在这里。</p></div>`);
     return;
   }
-  const roles = unique(items.flatMap(labels));
   modal('贴图管理',`<div id="tx">
     <section class="tx-library">
-      <h2>贴图库 <small>${items.length}</small></h2>
-      <label class="search">${icon('Search')}<input type="search" placeholder="搜索贴图或材质" aria-label="搜索贴图或材质"></label>
-      <select aria-label="筛选贴图用途"><option value="">全部用途</option>
-        ${roles.map(name=>`<option>${esc(name)}</option>`).join('')}</select>
-      <div class="tx-list"></div>
+      <div class="tx-tabs" role="tablist" aria-label="贴图来源">
+        <button role="tab" id="tx-glb" data-source="glb" aria-controls="tx-list" ${groups.glb.length?'':'disabled'}>GLB 内嵌 <small>${groups.glb.length}</small></button>
+        ${groups.shader.length?`<button role="tab" id="tx-shader" data-source="shader" aria-controls="tx-list">Shader <small>${groups.shader.length}</small></button>`:''}
+      </div>
+      <label class="search">${icon('Search')}<input type="search" placeholder="搜索名称、用途或材质" aria-label="搜索贴图或材质"></label>
+      <select aria-label="筛选贴图用途"></select>
+      <div class="tx-list" id="tx-list" role="tabpanel"></div>
     </section>
     <section class="tx-preview">
       <div class="tx-top">
@@ -47,7 +51,33 @@ export function texturePanel(model, options) {
   const details = root.querySelector('.tx-details'), preview = root.querySelector('.tx-preview');
   const search = root.querySelector('input'), filter = root.querySelector('select');
   const view = textureView(root);
-  let current = options.item || items[0];
+  const tabs = [...root.querySelectorAll('[role=tab]')];
+  const chosen = { glb:groups.glb[0], shader:groups.shader[0] };
+  let items, current = options.item || model.textures[0];
+  function switchTab(source) {
+    chosen[current.origin] = current;
+    items = groups[source];
+    current = chosen[source];
+    for (const tab of tabs) {
+      const active = tab.dataset.source===source;
+      tab.ariaSelected = String(active);
+      tab.tabIndex = active ? 0 : -1;
+    }
+    library.setAttribute('aria-labelledby','tx-'+source);
+    search.value = '';
+    filter.replaceChildren(new Option('全部用途',''),...unique(items.flatMap(labels)).map(role=>new Option(role,role)));
+    list();
+    library.querySelector('[aria-pressed=true]')?.scrollIntoView({ block:'nearest' });
+  }
+  for (const tab of tabs) {
+    tab.onclick = ()=>switchTab(tab.dataset.source);
+    tab.onkeydown = e=>{
+      if (!['ArrowRight','ArrowLeft','Home','End'].includes(e.key)) return;
+      e.preventDefault();
+      const next = e.key==='Home' ? tabs[0] : e.key==='End' ? tabs.at(-1) : tabs.find(t=>t!==tab);
+      if (next && !next.disabled) { next.focus(); next.click(); }
+    };
+  }
   function cleanup() {
     view.dispose();
     dialog.removeEventListener('close',cleanup);
@@ -58,10 +88,14 @@ export function texturePanel(model, options) {
     const query = search.value.trim().toLowerCase();
     const result = items.filter(item=>
       (!filter.value || labels(item).includes(filter.value)) &&
-      [item.name,item.trial?.name,...item.links.map(materialName)].some(name=>name?.toLowerCase().includes(query)));
+      [item.name,item.trial?.name,...labels(item),...item.links.map(materialName),...item.effects.keys(),
+        ...[...item.effects.values()].flatMap(keys=>[...keys])].some(name=>name?.toLowerCase().includes(query)));
     fill(library,result.map(item=>`<button class="tx-item" data-tex="${items.indexOf(item)}">
       <canvas width="96" height="96"></canvas>
-      <span><strong title="${esc(item.name)}">${esc(item.name)}</strong><small>${dimensions(imageOf(item))}${item.trial?' · 试用':''}</small></span>
+      <span><strong title="${esc(item.name)}">${esc(item.name)}</strong>
+        <small title="${esc(labels(item).join('、'))}">${esc(labels(item).join('、'))}</small>
+        <small>${dimensions(imageOf(item))}${item.trial?' · 试用':''}</small>
+        ${item.origin==='glb' && item.effects.size?'<small class="tx-ref">Shader 引用</small>':''}</span>
     </button>`).join(''));
     library.querySelectorAll('canvas').forEach((canvas,i)=>{
       const image = imageOf(result[i]);
@@ -80,15 +114,18 @@ export function texturePanel(model, options) {
     const spaces = unique(item.links.map(({texture})=>texture.colorSpace==='srgb'?'sRGB':texture.colorSpace || '非颜色数据'));
     const used = unique(item.links.map(link=>link.index));
     fill(details,`<div class="tx-meta">
-        <span class="tx-tag">${item.trial?'临时试用':'GLB 内嵌'}</span>
+        <span class="tx-tag">${item.origin==='glb'?'GLB 内嵌':'Shader 外置'}</span>
+        ${item.trial?'<span class="tx-tag">临时试用</span>':''}
         <h3>${esc(item.trial?.name || item.name)}</h3>
         ${property('分辨率',dimensions(image))}
         ${property('格式',item.trial?.format || item.ext?.toUpperCase() || '图像')}
         ${item.trial || item.size ? property('文件大小',bytes(item.trial?.size || item.size)):''}
         ${property('色彩空间',spaces.join(' / '))}
-        ${property('UV 通道',unique(item.links.map(link=>'UV'+link.texture.channel)).join(' / '))}
+        ${item.origin==='glb'?property('UV 通道',unique(item.links.map(link=>'UV'+link.texture.channel)).join(' / ')):''}
       </div>
       <div class="tx-links">
+        ${item.effects.size?`<h2>Shader 引用 <small>${item.effects.size}</small></h2>
+          ${[...item.effects].map(([name,keys])=>`<div class="tx-effect">${icon('CodeXml')}<span>${esc(name)}<small>${esc([...keys].join(' · '))}</small></span></div>`).join('')}`:''}
         <h2>关联材质 <small>${used.length}</small></h2>
         ${used.map(i=>`<button data-mat="${i}">${icon('Palette')}<span>${esc(model.materials[i].name || '材质 '+(i+1))}
           <small>${esc(item.links.filter(link=>link.index===i).map(link=>link.label).join('、'))}</small></span>${icon('ChevronRight')}</button>`).join('')}
@@ -97,13 +134,18 @@ export function texturePanel(model, options) {
       </div>
       <div class="tx-actions">
         <p class="error" role="alert"></p>
-        ${options.archive ? '' : `<small>试换仅影响本次预览，不写入 GLB。</small>
+        ${options.archive ? '' : `<small>试换仅影响本次预览，导出保留原图。</small>
           <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
           <button class="secondary tx-swap">${icon('ImagePlus')}试换本地贴图</button>
           ${item.trial ? `<button class="secondary tx-restore">${icon('RotateCcw')}还原原图</button>` : ''}`}
         <button class="primary tx-save">${icon('Download')}下载原图</button>
       </div>`);
-    view.show(image);
+    // A non-metallic material can still have a packed metallic/roughness
+    // image. Show its meaningful channel first, keeping RGBA available.
+    const roughness = item.origin==='glb' && item.links.some(link=>link.key==='roughnessMap') &&
+      item.links.every(({key,material})=>key==='roughnessMap' || (key==='metalnessMap' && material.metalness===0));
+    view.show(image,roughness ? 'G' : 'RGBA');
+    details.scrollTop = 0;
     const file = details.querySelector('input');
     if (file) {
       details.querySelector('.tx-swap').onclick = ()=>file.click();
@@ -117,7 +159,7 @@ export function texturePanel(model, options) {
           tryImage(item,next,picked.name);
           Object.assign(item.trial,{ size:picked.size,format:picked.type.split('/')[1].toUpperCase() });
           close();
-          options.changed();
+          options.changed(item);
         } catch {
           file.value = '';
           details.querySelector('.error').textContent = '无法读取图片，请使用 PNG、JPG 或 WebP。';
@@ -149,6 +191,5 @@ export function texturePanel(model, options) {
       options.locate(Number(b.dataset.locate));
     }
   };
-  list();
-  library.querySelector('[aria-pressed=true]')?.scrollIntoView({ block:'nearest' });
+  switchTab(current.origin);
 }

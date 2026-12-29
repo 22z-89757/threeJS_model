@@ -21,7 +21,7 @@ test('empty trash only removes confirmed projects in an isolated library', async
   const models = join(root,'models');
   mkdirSync(tools,{recursive:true});
   mkdirSync(models);
-  for (const file of ['studio.mjs','trash.mjs','project.mjs','create.mjs']) {
+  for (const file of ['studio.mjs','trash.mjs','project.mjs','create.mjs','shaders.mjs']) {
     copyFileSync(new URL('../tools/'+file,import.meta.url),join(tools,file));
   }
   const local = name=>import(pathToFileURL(join(tools,name)).href);
@@ -49,6 +49,9 @@ test('empty trash only removes confirmed projects in an isolated library', async
   }
   create(project('keep'),'quick');
   add('first');
+  const exported = join(root,'output','first');
+  mkdirSync(exported,{recursive:true});
+  writeFileSync(join(exported,'first.glb'),'keep');
   writeFileSync(join(bin,'unrelated.txt'),'preserve');
   await page.goto(base);
   await page.click('#trash');
@@ -66,6 +69,8 @@ test('empty trash only removes confirmed projects in an isolated library', async
   await page.click('#confirm-empty');
   await page.waitForSelector('#modal',{state:'hidden'});
   assert.deepEqual(readdirSync(bin),['unrelated.txt']);
+  assert.equal(realpathSync(exported),exported);
+  assert.deepEqual(readdirSync(exported),['first.glb']);
   assert.equal(loadState(project('keep')).id,'keep');
   await page.click('#trash');
   await page.getByText('回收站为空',{exact:true}).waitFor();

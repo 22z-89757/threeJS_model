@@ -5,6 +5,7 @@ import { createProject, confirmDelete, showTrash, help } from './forms.js';
 import { dock } from './dock.js';
 import { texturePanel } from './textures.js';
 import { restore } from './texture-data.js';
+import { shaderPanel } from './shaders.js';
 
 paint();
 let projects = [], id = '', version = '', tab = 'steps', data, model, stage, request = 0;
@@ -69,10 +70,11 @@ async function load(next, archive = '') {
   activity();
   fill('#content','');
   fill('#info','');
+  $('#shaders').hidden = true;
+  $('#shaders').replaceChildren();
   $('#file-name').textContent = '';
   $('#project-name').textContent = id || '本地项目';
-  $('#download').removeAttribute('href');
-  $('#download').ariaDisabled = 'true';
+  $('#reveal').title = id ? 'output/'+id+'/' : '请先选择项目';
   $('#reveal').disabled = true;
   $('#compare-btn').disabled = true;
   if (!id) {
@@ -85,10 +87,12 @@ async function load(next, archive = '') {
     const result = await api('project/'+id+'?version='+encodeURIComponent(archive));
     if (serial!==request) return;
     data = result;
+    $('#reveal').disabled = false;
     const { state, files, pictures } = data;
     $('#project-name').textContent = state.displayName || id;
     $('#file-name').textContent = version ? (archive==='legacy'?'迁移前归档':'历史版本') : files.glb ? id+'.glb' : '未生成 GLB';
     info(data);
+    shaderPanel(data,null,stage,refresh);
     $('#validation').onclick = () => showReport(data);
     panel();
     activity();
@@ -96,14 +100,11 @@ async function load(next, archive = '') {
       empty('等待模型交付',`<p>在对话中让 Agent 继续制作 ${id}，完成后这里会自动更新。</p>`);
       return;
     }
-    $('#download').href = files.glb;
-    $('#download').download = id + (version ? '-'+version : '') + '.glb';
-    $('#download').ariaDisabled = 'false';
-    $('#reveal').disabled = false;
     stage ??= viewport($('#stage'),select);
-    const loaded = await stage.load(files.glb);
+    const loaded = await stage.load(files.glb,data.shader?.active ? data.shader : null);
     if (serial!==request || !loaded) return;
     model = loaded;
+    shaderPanel(data,model,stage,refresh);
     $('#stage').classList.remove('blank');
     $('#compare-btn').disabled = !pictures.reference.length;
     parts();
@@ -142,7 +143,7 @@ $('#trash').onclick = ()=>showTrash(refresh);
 $('#reveal').onclick = async ()=>{
   const serial = request;
   $('#reveal').disabled = true;
-  try { await api('reveal',{ id, version }); }
+  try { await api('reveal',{ id }); }
   catch (error) { toast(error.message); }
   finally { if (serial===request) $('#reveal').disabled = false; }
 };
@@ -173,7 +174,8 @@ $('#show-all').onclick = ()=>{
   model.meshes.forEach(m=>m.visible = true);
   select(-1);
 };
-function updateTrial() {
+function updateTrial(item) {
+  if (item?.origin==='shader') $('#shader-preview[aria-pressed=false]')?.click();
   const count = model.textures.filter(item=>item.trial).length;
   $('#trial').hidden = count===0;
   $('#trial span').textContent = count+' 张贴图试用中 · 仅预览';

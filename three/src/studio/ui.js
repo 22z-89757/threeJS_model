@@ -1,4 +1,4 @@
-import { createElement, Archive, ArrowLeft, ArrowRight, Blend, Box, Boxes,
+import { createElement, Archive, ArrowLeft, ArrowRight, Blend, Box, Boxes, CodeXml, Settings2,
   ImagePlus, FileImage, Grid2X2, ZoomIn, ZoomOut, Scan,
   Check, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleHelp, Clock3,
   Columns2, Download, Eye, EyeOff, FileCheck2, FolderOpen,
@@ -6,7 +6,7 @@ import { createElement, Archive, ArrowLeft, ArrowRight, Blend, Box, Boxes,
   LoaderCircle, Maximize, Minimize, Mouse, PackageOpen, Palette, Plus,
   RefreshCw, RotateCcw, Search, Shapes, ShieldCheck, Sun, Orbit, Waypoints, Trash2, X } from 'lucide';
 
-const icons = { Archive, ArrowLeft, ArrowRight, Blend, Box, Boxes,
+const icons = { Archive, ArrowLeft, ArrowRight, Blend, Box, Boxes, CodeXml, Settings2,
   ImagePlus, FileImage, Grid2X2, ZoomIn, ZoomOut, Scan,
   Check, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleHelp, Clock3,
   Columns2, Download, Eye, EyeOff, FileCheck2, FolderOpen,

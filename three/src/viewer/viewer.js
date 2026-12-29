@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { checkContainer, loader } from './container.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import './viewer.css';
+import { createShaders, renderChecked } from './shaders.js';
 
 const $ = selector => document.querySelector(selector);
 const stage = $('main'), status = $('#status'), clips = $('select');
@@ -12,9 +13,14 @@ const directions = {
   top: [0, 1, .00001], bottom: [0, -1, .00001], back: [0, 0, -1]
 };
 let renderer, controls, model, sphere, boundsSize, mixer, playing, view;
+let shader, active = false;
+const capture = document.body.classList.contains('capture');
+const key = new THREE.DirectionalLight(0xfff5eb, 1.4);
 
 function draw() {
-  renderer.render(scene, camera);
+  if (!active) return renderer.render(scene,camera);
+  shader.update();
+  renderChecked(renderer,scene,camera);
 }
 
 function setup() {
@@ -26,7 +32,6 @@ function setup() {
   scene.environment = generator.fromScene(room).texture;
   room.dispose();
   generator.dispose();
-  const key = new THREE.DirectionalLight(0xfff5eb, 1.4);
   key.position.set(4, 6, 3);
   scene.add(key);
   controls = new OrbitControls(camera, renderer.domElement);
@@ -79,9 +84,15 @@ function resize() {
 function play(active) {
   playing = active;
   $('#play').textContent = active ? '暂停' : '播放';
+  setLoop();
+}
+
+function setLoop() {
   let last = performance.now();
-  renderer.setAnimationLoop(active ? now => {
-    mixer.update(Math.max(0, Math.min(now - last, 100)) / 1000);
+  renderer.setAnimationLoop(!capture && (playing || (active && shader.dynamic)) ? now => {
+    const dt = Math.max(0, Math.min(now - last, 100)) / 1000;
+    if (playing) mixer.update(dt);
+    if (active) shader.update(dt);
     last = now;
     draw();
   } : null);
@@ -108,6 +119,19 @@ async function loadPreview() {
     const box = new THREE.Box3().setFromObject(model.scene, true);
     sphere = box.getBoundingSphere(new THREE.Sphere());
     if (!(sphere.radius > 0 && Number.isFinite(sphere.radius))) throw new Error('Invalid bounds');
+    const config = $('#embedded-shader');
+    if (config) {
+      shader = await createShaders(model.scene,JSON.parse(config.textContent),key);
+      active = true;
+      shader.apply(true);
+      $('#shader-preview').onclick = e=>{
+        active = !active;
+        shader.apply(active);
+        e.currentTarget.ariaPressed = String(active);
+        setLoop();
+        draw();
+      };
+    }
     setup();
     scene.add(model.scene);
     $('header').hidden = $('footer').hidden = false;
@@ -120,11 +144,13 @@ async function loadPreview() {
     mixer = new THREE.AnimationMixer(model.scene);
     markView('angle');
     resize();
-    if (model.animations.length && !document.body.classList.contains('capture')) selectClip();
+    if (model.animations.length && !capture) selectClip();
+    else setLoop();
     stage.dataset.ready = 'true';
     status.textContent = '';
   } catch (error) {
-    status.textContent = '预览失败，请检查 GLB 文件和浏览器的 WebGL 2 支持。';
+    status.textContent = $('#embedded-shader') ? 'Shader 预览失败 · '+error.message :
+      '预览失败，请检查 GLB 文件和浏览器的 WebGL 2 支持。';
     stage.dataset.ready = 'false';
     console.error(error);
   }

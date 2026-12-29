@@ -5,6 +5,7 @@ import { checkContainer, loader } from '../viewer/container.js';
 import { disposeAsset } from '../core/export.js';
 import { lightControls } from './lighting.js';
 import { collectTextures, restore } from './texture-data.js';
+import { createShaders, renderChecked } from '../viewer/shaders.js';
 
 const views = { angle: [-.52, .64, 1], front: [0,0,1], back: [0,0,-1], side: [1,0,0],
   top: [0,1,.0001], bottom: [0,-1,.0001] };
@@ -58,13 +59,18 @@ export function viewport(stage, select) {
   const axes = stage.querySelector('#axes');
   let gltf, bounds, size, radius, current, mixer, playing, last, selected, serial = 0;
   let meshes = [], materials = [], originals = [], textures = [], mode = 'surface';
+  let shader, enabled = false;
+  const showingShader = () => enabled && mode==='surface';
   const lighting = lightControls(stage,canvas,light,draw,updateLoop);
   function draw() {
     if (!gltf || !stage.clientWidth) return;
     const above = camera.position.y > bounds.min.y + radius * .005;
     ground.visible = above && mode !== 'wire';
     grid.visible = above && document.querySelector('#grid').ariaPressed === 'true';
-    renderer.render(scene, camera);
+    if (showingShader()) {
+      shader.update();
+      renderChecked(renderer,scene,camera);
+    } else renderer.render(scene, camera);
     const inverse = camera.quaternion.clone().invert();
     const tips = ['X','Y','Z'].map((label, i) => {
       const point = new T.Vector3().setComponent(i, 1).applyQuaternion(inverse);
@@ -160,7 +166,13 @@ export function viewport(stage, select) {
       }
       m.material = mode === 'wire' ? wire : mode === 'clay' ? clay : originals[i];
     });
+    if (showingShader()) shader.apply(true);
+    updateLoop();
     draw();
+  }
+  function previewShader(active) {
+    enabled = !!(active && shader);
+    style(mode);
   }
   function play(active) {
     playing = active;
@@ -169,7 +181,7 @@ export function viewport(stage, select) {
   }
   function updateLoop() {
     last = performance.now();
-    renderer.setAnimationLoop(playing || lighting.auto ? tick : null);
+    renderer.setAnimationLoop(playing || lighting.auto || (showingShader() && shader.dynamic) ? tick : null);
   }
   function tick(now) {
     const dt = Math.max(0,Math.min((now-last)/1000,.1));
@@ -179,6 +191,7 @@ export function viewport(stage, select) {
       if (box.visible) box.box.setFromObject(meshes[selected], true);
     }
     if (lighting.auto) lighting.advance(dt);
+    if (showingShader()) shader.update(dt);
     draw();
   }
   const clips = stage.querySelector('select');
@@ -191,11 +204,14 @@ export function viewport(stage, select) {
   stage.querySelector('#play').onclick = () => play(!playing);
   function clear() {
     serial++;
+    enabled = false;
+    textures.forEach(restore);
+    textures = [];
+    shader?.dispose();
+    shader = null;
     lighting.clear();
     play(false);
     if (gltf) {
-      textures.forEach(restore);
-      textures = [];
       for (const [mesh,original] of expanded) {
         mesh.geometry.dispose();
         mesh.geometry = original;
@@ -211,7 +227,7 @@ export function viewport(stage, select) {
     canvas.hidden = true;
     stage.querySelector('#motion').hidden = true;
   }
-  async function load(url) {
+  async function load(url, bundle) {
     clear();
     const job = serial;
     const response = await fetch(url);
@@ -220,6 +236,12 @@ export function viewport(stage, select) {
     if (!checkContainer(bytes)) throw Error('只支持自包含 GLB');
     const next = await loader.parseAsync(bytes, '');
     if (serial !== job) { disposeAsset(next.scene); return; }
+    let effect, shaderError;
+    if (bundle) {
+      try { effect = await createShaders(next.scene,bundle,light); }
+      catch (error) { shaderError = error.message; }
+      if (serial !== job) { effect?.dispose(); disposeAsset(next.scene); return; }
+    }
     gltf = next;
     scene.add(gltf.scene);
     gltf.scene.updateMatrixWorld(true);
@@ -249,11 +271,26 @@ export function viewport(stage, select) {
     clips.replaceChildren(...gltf.animations.map((c,i)=>new Option(c.name||'动作 '+(i+1))));
     mark('angle');
     resize();
+    if (effect) {
+      // Compile in surface mode even when the previous model was in wireframe.
+      shader = effect;
+      enabled = true;
+      const previous = mode;
+      try { style('surface'); }
+      catch (error) {
+        shaderError = error.message;
+        enabled = false;
+        shader.dispose();
+        shader = null;
+      }
+      mode = previous;
+    }
     style(mode);
     if (gltf.animations.length) animate();
     const model = { meshes, materials, originals };
-    textures = collectTextures(model, gltf.parser);
-    return { ...model, textures };
+    textures = collectTextures(model, gltf.parser, shader?.bindings,
+      material=>renderer.properties.get(material).currentProgram?.getUniforms().map);
+    return { ...model, textures, shader, shaderError };
   }
-  return { load, clear, frame, style, highlight, draw };
+  return { load, clear, frame, style, highlight, draw, previewShader };
 }

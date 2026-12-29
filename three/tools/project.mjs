@@ -7,6 +7,34 @@ export const stages = ['white', 'detail', 'material', 'final'];
 export const json = data => JSON.stringify(data, null, 2) + '\n';
 export const readJson = file => JSON.parse(readFileSync(file, 'utf8'));
 export const models = fileURLToPath(new URL('../../models/', import.meta.url));
+const exportsRoot = fileURLToPath(new URL('../../output', import.meta.url));
+
+// Always open the same project folder, even when inspecting a past version.
+// Check each level before proceeding so a junction cannot redirect a write.
+export function exportFolder(p) {
+  loadState(p);
+  const folder = join(exportsRoot, p.id);
+  for (const dir of [exportsRoot, folder]) {
+    try { mkdirSync(dir); }
+    catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (!lstatSync(dir).isDirectory()) throw Error('导出路径必须是本地目录，不能是链接或文件。');
+    }
+  }
+  return folder;
+}
+
+// Check every component of a known project-relative path, including archives.
+export function existing(p, relative, directory = false) {
+  let stat, current = p.dir;
+  for (const part of relative.split('/')) {
+    if (!part || part === '..' || part === '.' || part.includes('\\')) return;
+    current += '/' + part;
+    stat = lstatSync(current, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink()) return;
+  }
+  if (directory ? stat.isDirectory() : stat.isFile()) return stat;
+}
 
 export const reference = 'assets/reference';
 export const renders = 'output/renders';
@@ -62,7 +90,8 @@ export function project(id) {
   }
   const dir = join(models, id);
   const path = name => join(dir, name);
-  for (const file of [models, dir, ...folders.map(path), path('assets/archive'), path('project.json'), path('src/index.js')]) {
+  for (const file of [models, dir, ...folders.map(path), path('assets/archive'), path('project.json'), path('src/index.js'),
+    path('src/shaders'), path('output/export/shaders'), path('output/export/textures')]) {
     if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw new Error('Unexpected linked project path: ' + file);
     }
@@ -117,4 +146,24 @@ export function loadState(p) {
 
 export function update(p, state, changes) {
   save(p.path('project.json'), json({ ...state, ...changes, updatedAt: new Date().toISOString() }));
+}
+
+export function shaderTarget(value) {
+  const name = typeof value === 'string' ? value.trim().toLowerCase().replace(/\s+/g, '-') : '';
+  if (['web','three.js','webgl','网页','仅网页'].includes(name)) return 'threejs';
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name) || name.length > 48 ||
+      /^(con|prn|aux|nul|com\d|lpt\d)$/.test(name)) {
+    throw Error('请指定 Shader 目标平台，用英文、数字或连字符命名。仅网页请填 threejs。');
+  }
+  return name;
+}
+
+export function prepareShader(p, target) {
+  target = shaderTarget(target);
+  for (const platform of new Set(['threejs',target])) {
+    const dir = p.path('src/shaders/' + platform);
+    if (lstatSync(dir, { throwIfNoEntry:false })?.isSymbolicLink()) throw Error('Invalid shader directory');
+    mkdirSync(dir, { recursive:true });
+  }
+  return { enabled:true, target };
 }

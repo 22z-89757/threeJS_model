@@ -1,6 +1,7 @@
 import { $, bytes, esc, fill, icon, modal, statusText, time } from './ui.js';
 
-export const passed = d => !!(d.hash && d.report?.status === 'passed' && d.hash === d.report.sha256 &&
+export const passed = d => !!(!d.shaderError && d.manifest?.shader?.sha256===d.report?.shaderSha256 &&
+  d.hash && d.report?.status === 'passed' && d.hash === d.report.sha256 &&
   d.hash === d.manifest?.sha256);
 const integer = n => n == null ? '—' : n.toLocaleString('en-US');
 const row = (name, value) => `<div class="row"><span>${name}</span><strong>${value}</strong></div>`;
@@ -61,7 +62,7 @@ export function inspectMaterial(model, i, openTextures) {
     const image = item.trial?.image || item.image;
     const label = item.links.filter(link=>link.material===m).map(link=>link.label).join('、');
     const tile = document.createElement('button');
-    fill(tile,`<canvas></canvas><span>${esc(label)} · ${esc(item.name)}<small>${image.width} × ${image.height} · 打开贴图管理</small></span>${icon('ChevronRight')}`);
+    fill(tile,`<canvas></canvas><span>${esc(label)} · ${esc(item.name)}<small>${item.origin==='shader'?'Shader 外置':'GLB 内嵌'} · ${image.width} × ${image.height} · 打开贴图管理</small></span>${icon('ChevronRight')}`);
     const canvas = tile.querySelector('canvas');
     const ratio = Math.min(1,160/Math.max(image.width,image.height));
     canvas.width = Math.max(1,Math.round(image.width*ratio));
@@ -84,6 +85,8 @@ export function showReport(d) {
   const ok = passed(d);
   modal('验证报告',`<h3 class="${ok?'good':'bad'}">${ok?'验证通过':r?'验证异常':'暂无报告'}</h3>
     ${r?.message ? `<p class="error">${esc(r.message)}</p>` : ''}
+    ${d.shaderError ? `<p class="error">${esc(d.shaderError)}</p>` : ''}
+    ${manifest?.shader ? row('Shader 文件校验',!d.shaderError && manifest.shader.sha256===r?.shaderSha256?'通过':'未确认') : ''}
     ${row('glTF 错误 / 警告',r?.gltf ? integer(r.gltf.numErrors)+' / '+integer(r.gltf.numWarnings) : '—')}
     ${row('回读网格数',integer(r?.readback?.meshes))}
     ${row('最大位置偏差',integer(r?.comparison?.maxPositionDifference))}

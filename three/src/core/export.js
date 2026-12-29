@@ -37,8 +37,9 @@ export function disposeAsset(root) {
   });
   geometries.forEach((geometry) => geometry.dispose());
   materials.forEach((surface) => {
-    if (surface.map) maps.add(surface.map);
-    if (surface.normalMap) maps.add(surface.normalMap);
+    for (const texture of Object.values(surface)) {
+      if (texture?.isTexture && !texture.isRenderTargetTexture) maps.add(texture);
+    }
     if (surface.roughnessMap) maps.add(surface.roughnessMap);
     if (surface.metalnessMap) maps.add(surface.metalnessMap);
     surface.dispose();

@@ -5,7 +5,7 @@ import { build } from 'vite';
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 // Bundle only the embedded asset preview used for delivery and stage captures.
-export async function preview(p, bytes) {
+export async function preview(p, bytes, shader) {
   const { output } = await build({
     root, configFile: false, logLevel: 'error',
     build: { write: false, modulePreload: false, rolldownOptions: { input: 'src/viewer/viewer.js' } }
@@ -28,6 +28,7 @@ export async function preview(p, bytes) {
 <body>
   <header hidden>
     <div><strong id="name"></strong><small id="size"></small></div>
+    ${shader ? '<button id="shader-preview" aria-pressed="true">Shader</button>' : ''}
   </header>
   <main>
     <div id="status" role="status"></div>
@@ -48,6 +49,7 @@ export async function preview(p, bytes) {
     <small>拖动旋转 · 滚轮缩放 · 右键平移 · 点击视角重新居中</small>
   </footer>
   <script id="embedded-glb" type="application/octet-stream" data-name="${p.file}">${bytes.toString('base64')}</script>
+  ${shader ? '<script type="application/json" id="embedded-shader">'+JSON.stringify(shader).replaceAll('<','\\u003c')+'</script>' : ''}
   <script type="module">${script}</script>
 </body>
 </html>`;

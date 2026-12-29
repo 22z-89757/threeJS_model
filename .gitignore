@@ -3,11 +3,14 @@
 /models/*
 !/models/package.json
 
+# Keep the export guide in Git, and every project's exported files local.
+/output/*
+!/output/README.md
+
 # Legacy layouts and loose project directories at the repository root.
 /three/src/assets/*
 !/three/src/assets/.gitkeep
 /assets/
-/output/
 /export/
 /renders/
 /reports/

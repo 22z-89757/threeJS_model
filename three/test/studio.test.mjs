@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { existsSync, mkdirSync, rmdirSync, unlinkSync, realpathSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmdirSync, unlinkSync, realpathSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'vite';
 import { models, project, loadState } from '../tools/project.mjs';
 import { launch } from '../tools/render.mjs';
@@ -31,10 +31,8 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
     headers:{Origin:base,'Content-Type':'application/json','X-Studio':'local'},body:JSON.stringify({id,...body}) });
   const button = selector => page.locator(selector).click();
   const wait = selector => page.waitForSelector(selector, { timeout:45000 });
-  const reveal = async expected=>{
-    let blocked = false;
-    const helper = process.platform==='win32' && t.mock.method(childProcess, 'execFile',
-      (_command, _args, _options, done) => done(blocked ? new Error('Script blocked') : null));
+  const folder = join(models,'..','output',id);
+  const reveal = async ()=>{
     const mock = t.mock.method(childProcess, 'spawn', ()=>{
       const child = new EventEmitter();
       child.unref = ()=>{};
@@ -45,26 +43,15 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
       const response = page.waitForResponse(base+'/api/reveal');
       await button('#reveal');
       assert.equal((await response).status(),200);
-      if (helper) {
-        const [shell,params,options] = helper.mock.calls[0].arguments;
-        assert.ok(shell.endsWith('powershell.exe'));
-        assert.deepEqual(params.slice(-3),['-File',fileURLToPath(new URL('../tools/reveal-windows.ps1', import.meta.url)),expected]);
-        assert.equal(options.windowsHide,true);
-        assert.equal(mock.mock.callCount(),0);
-        blocked = true;
-        const fallback = page.waitForResponse(base+'/api/reveal');
-        await button('#reveal');
-        assert.equal((await fallback).status(),200);
-      }
+      assert.equal(mock.mock.callCount(),1);
       const [command,args,options] = mock.mock.calls[0].arguments;
+      assert.deepEqual(args,[folder]);
+      assert.deepEqual(readdirSync(folder),[]);
       if (process.platform==='win32') {
         assert.ok(command.endsWith('explorer.exe'));
-        assert.deepEqual(args,['/select,',expected]);
         assert.equal(options.windowsHide,false);
-      } else if (process.platform==='darwin') assert.deepEqual(args,['-R',expected]);
-      else assert.deepEqual(args,[join(expected,'..')]);
+      } else assert.equal(command,process.platform==='darwin'?'open':'xdg-open');
     } finally {
-      if (helper) helper.mock.restore();
       mock.mock.restore();
     }
   };
@@ -80,7 +67,7 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
 
   const index = await (await fetch(base + '/index.html')).text();
   assert.match(index, /id="viewport"/);
-  assert.doesNotMatch(index, /type="file"|viewer-link|id="run"|构建与验证/);
+  assert.doesNotMatch(index, /type="file"|viewer-link|id="run"|构建与验证|id="export"|export-menu|id="download"|复制提示词/);
   await page.goto(base);
   await button('#create');
   await page.fill('input[name=id]', id);
@@ -96,9 +83,18 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   assert.equal(loadState(p).brief, '创建测试方块');
   assert.equal((await fetch(base + path + '/src/index.js')).status,404);
   await page.getByText('等待模型交付',{ exact:true }).waitFor();
-  assert.ok(await page.isDisabled('#reveal'));
-  assert.equal((await post('reveal',{})).status,404);
+  assert.equal(await page.locator('#actions button').count(),1);
+  assert.match(await page.innerText('#actions'),/让 AI 导出相关素材/);
+  assert.equal(await page.innerText('#reveal'),'打开导出文件夹');
+  assert.equal(await page.getAttribute('#reveal','title'),'output/'+id+'/');
+  assert.ok(!existsSync(folder));
   assert.equal((await post('reveal',{version:'../src'})).status,400);
+  assert.equal((await post('reveal',{path:'../src'})).status,400);
+  assert.equal((await post('reveal',{id:'../src'})).status,400);
+  assert.equal((await post('reveal',{id:id+'-missing'})).status,400);
+  assert.ok(!existsSync(folder));
+  await reveal();
+  t.after(()=>rmdirSync(folder));
   assert.equal((await post('delete',{updatedAt:'outdated'})).status,409);
   writeFileSync(p.path('.building'),'test',{flag:'wx'});
   try { assert.equal((await post('delete',{updatedAt:loadState(p).updatedAt})).status,409); }
@@ -109,7 +105,7 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   assert.equal((await fetch(base + path + '/assets/textures/private.png')).status,404);
   await run('deliver');
   await wait('#stage:not(.blank) canvas');
-  await reveal(p.path('output/export/'+p.file));
+  await reveal();
   const angles = ()=>page.locator('#light-panel output').allTextContents();
   const view = page.locator('[data-view=angle]');
   const dragLight = async ()=>{
@@ -163,10 +159,9 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   await button('#validation');
   await wait('dialog .good');
   await page.keyboard.press('Escape');
-  const downloaded = page.waitForEvent('download');
-  await button('#download');
-  const bytes = readFileSync(await (await downloaded).path());
+  const bytes = Buffer.from(await (await fetch(base+path+'/output/export/'+p.file)).arrayBuffer());
   assert.deepEqual(bytes,readFileSync(p.path('output/export/'+p.file)));
+  assert.equal((await fetch(base+'/api/export/'+id+'/full')).status,404);
   await run('verify');
   const entry = p.path('src/index.js');
   writeFileSync(entry, readFileSync(entry,'utf8').replace('return finishAsset', `
@@ -180,6 +175,8 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   await wait('#stage:not(.blank) canvas');
   await button('#texture-manager');
   await wait('.tx-item');
+  assert.equal(await page.locator('#tx-shader').count(),0);
+  assert.equal(await page.getAttribute('#tx-glb','aria-selected'),'true');
   assert.match(await page.innerText('.tx-meta'), /TinyMap/);
   await button('[data-channel=G]');
   await button('.tx-tile');
@@ -195,6 +192,7 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   assert.ok(png.length > 0 && glb.includes(png));
   await page.setInputFiles('.tx-details input',p.path('output/export/preview.png'));
   await wait('#trial:not([hidden])');
+  assert.deepEqual(readdirSync(folder),[]);
   await button('#undo-trial');
   assert.ok(await page.isHidden('#trial'));
   assert.deepEqual(readFileSync(p.path('output/export/'+p.file)),glb);
@@ -204,11 +202,14 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   await button('[data-locate]');
   await wait('.node.selected');
   await button('[data-tab=history]');
-  await button('[data-version]:not([data-version=""])');
-  await wait('#download[href*="/output/versions/"]');
+  const history = '[data-version]:not([data-version=""])';
+  const key = await page.getAttribute(history,'data-version');
+  const old = page.waitForResponse(base+'/api/project/'+id+'?version='+key);
+  await button(history);
+  const oldUrl = (await (await old).json()).files.glb;
+  assert.ok(oldUrl.includes('/output/versions/'+key+'/'));
   await wait('#stage:not(.blank) canvas');
-  const oldUrl = await page.getAttribute('#download','href');
-  await reveal(p.path(oldUrl.slice(path.length+1)));
+  await reveal();
   assert.deepEqual(Buffer.from(await (await fetch(base+oldUrl)).arrayBuffer()),bytes);
   await button('#texture-manager');
   await wait('.tx-empty');
@@ -224,6 +225,7 @@ test('workbench creates a project and displays CLI deliveries, textures and vers
   await button('.delete-confirm [type=submit]');
   await page.waitForSelector(del,{state:'detached'});
   assert.ok(!existsSync(p.dir));
+  assert.ok(existsSync(folder));
   const entryInTrash=(await (await fetch(base+'/api/trash')).json()).find(item=>item.id===id);
   assert.ok(entryInTrash);
   assert.equal((await post('restore',{key:'../'+id})).status,409);

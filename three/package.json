@@ -12,16 +12,21 @@
     "build": "vite build",
     "migrate": "node tools/model.mjs migrate",
     "create": "node tools/model.mjs create",
+    "shader": "node tools/model.mjs shader",
     "render": "node tools/model.mjs render",
     "model": "node tools/model.mjs model",
     "verify": "node tools/model.mjs verify",
     "preview": "node tools/model.mjs preview",
     "deliver": "node tools/model.mjs deliver",
+    "export": "node tools/export-assets.mjs",
     "test": "node --test"
   },
   "dependencies": {
     "lucide": "1.93.0",
-    "three": "0.186.1"
+    "meshoptimizer": "1.3.0",
+    "three": "0.186.1",
+    "three-bvh-csg": "0.0.19",
+    "three-mesh-bvh": "0.10.1"
   },
   "devDependencies": {
     "gltf-validator": "2.0.0-dev.3.10",

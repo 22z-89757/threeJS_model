@@ -56,7 +56,7 @@ export function compareAssets(expected, actual, tolerance = 0.00001) {
         }
       }
     }
-    for (const name of ['position', 'normal', 'tangent', 'uv', 'color', 'skinIndex', 'skinWeight']) {
+    for (const name of ['position', 'normal', 'tangent', 'uv', 'uv1', 'uv2', 'uv3', 'color', 'skinIndex', 'skinWeight']) {
       const a = object.geometry.getAttribute(name), b = other.geometry.getAttribute(name);
       if (!a && !b) continue;
       if (!a || !b || a.count !== b.count) { errors.push(`Attribute changed: ${object.name}/${name}`); continue; }
@@ -89,7 +89,7 @@ export function compareAssets(expected, actual, tolerance = 0.00001) {
       const otherSurface = others[i];
       if (!otherSurface || surface.name !== otherSurface.name) { errors.push(`Material changed: ${object.name}`); return; }
       if (!!surface.vertexColors !== !!otherSurface.vertexColors) errors.push(`Material vertexColors changed: ${object.name}`);
-      for (const slot of ['map','normalMap']) {
+      for (const slot of ['map','normalMap','roughnessMap','metalnessMap','emissiveMap','aoMap']) {
         compareTexture(surface[slot], otherSurface[slot], `${object.name}/${slot}`, errors, tolerance);
       }
       for (const property of ['roughness', 'metalness', 'opacity']) {

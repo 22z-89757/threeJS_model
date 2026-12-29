@@ -1,9 +1,10 @@
-import { createReadStream, lstatSync, readdirSync } from 'node:fs';
+import { createReadStream, lstatSync, readdirSync, openSync, closeSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { dirname, extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { extname, join } from 'node:path';
 import childProcess from 'node:child_process';
 import { create } from './create.mjs';
+import { publishedShaders, shaderPath, tune } from './shaders.mjs';
+import { existing, exportFolder, prepareShader, update } from './project.mjs';
 import { emptyTrash, trashProject, trashedProjects, restoreProject } from './trash.mjs';
 import { models, project, stages, loadState, readJson, outputFiles, reference, renders, versions as versionsDir } from './project.mjs';
 
@@ -12,18 +13,6 @@ const types = { ...images, '.glb': 'model/gltf-binary', '.json': 'application/js
 
 function fail(message, status = 400) {
   throw Object.assign(new Error(message), { status });
-}
-
-// Only enumerate known project outputs. Never accept a client-supplied filesystem path.
-function existing(p, relative, directory = false) {
-  let stat, current = p.dir;
-  for (const part of relative.split('/')) {
-    if (!part || part === '..' || part === '.' || part.includes('\\')) return;
-    current += '/' + part;
-    stat = lstatSync(current, { throwIfNoEntry: false });
-    if (!stat || stat.isSymbolicLink()) return;
-  }
-  if (directory ? stat.isDirectory() : stat.isFile()) return stat;
 }
 
 const list = (p, folder) => existing(p, folder, true) ? readdirSync(p.path(folder)) : [];
@@ -60,6 +49,12 @@ function library() {
     }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
+async function glbHash(file) {
+  const digest = createHash('sha256');
+  for await (const chunk of createReadStream(file)) digest.update(chunk);
+  return digest.digest('hex');
+}
+
 async function detail(p, version) {
   const state = loadState(p);
   const history = versions(p);
@@ -70,55 +65,54 @@ async function detail(p, version) {
     if (name && existing(p, name)) files[key] = url(p, name);
   }
   const manifest = optionalJson(p, names.manifest), report = optionalJson(p, names.report);
-  let hash = null;
-  if (files.glb) {
-    const digest = createHash('sha256');
-    for await (const chunk of createReadStream(p.path(names.glb))) digest.update(chunk);
-    hash = digest.digest('hex');
-  }
+  const hash = files.glb ? await glbHash(p.path(names.glb)) : null;
   const pictures = { reference: gallery(p, reference) };
   for (const stage of stages) pictures[stage] = gallery(p, renders + '/' + stage);
-  return { state, files, manifest, report, hash, version, history, pictures };
+  let shader, shaderError;
+  if (manifest?.shader && version!=='legacy') {
+    try {
+      if (!hash || hash!==manifest.sha256) throw Error('GLB 与 Shader 版本不一致');
+      const dir = names.glb.slice(0,names.glb.lastIndexOf('/'));
+      const bundle = publishedShaders(p,dir,manifest.shader);
+      const active = !!(version || (state.shader?.enabled && state.shader.target===manifest.shader.target));
+      const pending = !version && active && tune(bundle.web.effects,state.shader.values || []);
+      shader = { ...bundle.web, active, pending, target:bundle.metadata.target,
+        files:bundle.metadata.files.map(path=>({ path, url:url(p,dir+'/'+path) })) };
+    } catch (error) { shaderError = error.message; }
+  }
+  return { state, files, manifest, report, hash, version, history, pictures, shader, shaderError };
 }
 
 function serveAsset(p, relative, res) {
   const folders = [reference, ...stages.map(s => renders + '/' + s)];
   const isImage = folders.some(dir => relative.startsWith(dir + '/') &&
     !relative.slice(dir.length + 1).includes('/') && images[extname(relative).toLowerCase()]);
-  const allowed = isImage || ['', ...versions(p).map(v => v.key)].some(v => Object.values(outputFiles(p, v)).includes(relative));
+  let sidecar = false;
+  const allowed = isImage || ['', ...versions(p).map(v => v.key)].some(v => {
+    const names = outputFiles(p,v);
+    if (Object.values(names).includes(relative)) return true;
+    const prefix = names.glb.slice(0,names.glb.lastIndexOf('/')+1);
+    if (v==='legacy' || !relative.startsWith(prefix)) return false;
+    const path = relative.slice(prefix.length);
+    const meta = optionalJson(p,names.manifest)?.shader;
+    sidecar = !!meta?.files.includes(path) && shaderPath(path,meta.target);
+    return sidecar;
+  });
   if (!allowed || !existing(p, relative)) fail('文件不存在', 404);
   const ext = extname(relative).toLowerCase();
-  res.setHeader('Content-Type', types[ext]);
+  res.setHeader('Content-Type', types[ext] || 'text/plain; charset=utf-8');
+  if (sidecar) res.setHeader('Content-Disposition','attachment');
   if (ext === '.html') res.setHeader('Content-Disposition', 'attachment; filename="preview.html"');
   createReadStream(p.path(relative)).on('error', () => res.destroy()).pipe(res);
 }
 
-async function revealGlb(p, version = '') {
-  loadState(p);
-  if (typeof version !== 'string') fail('无效版本');
-  const { glb } = outputFiles(p,version);
-  if (!existing(p,glb)) fail('该版本的 GLB 文件不存在，请刷新项目。',404);
-  const file = p.path(glb);
-  if (process.platform === 'win32') {
-    const shell = join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
-    const script = fileURLToPath(new URL('./reveal-windows.ps1', import.meta.url));
-    try {
-      // Hide only the helper console. The shell owns the visible Explorer window.
-      await new Promise((resolve,reject) => {
-        childProcess.execFile(shell, ['-NoProfile','-NonInteractive','-STA','-File',script,file],
-          { windowsHide:true, timeout:10000 }, error => error ? reject(error) : resolve());
-      });
-      return { id:p.id };
-    } catch {
-      // Some Windows installations disallow PowerShell scripts.
-    }
-  }
-  const [command, args] = process.platform === 'win32'
-    ? [join(process.env.SystemRoot,'explorer.exe'), ['/select,',file]]
-    : process.platform === 'darwin' ? ['open',['-R',file]] : ['xdg-open',[dirname(file)]];
+async function revealExports(p) {
+  const folder = exportFolder(p);
+  const command = process.platform === 'win32' ? join(process.env.SystemRoot,'explorer.exe')
+    : process.platform === 'darwin' ? 'open' : 'xdg-open';
   // The file manager may stay open. Only wait for the OS to start it.
   await new Promise((resolve,reject)=>{
-    const child = childProcess.spawn(command,args,{ stdio:'ignore', windowsHide:false });
+    const child = childProcess.spawn(command,[folder],{ stdio:'ignore', windowsHide:false });
     child.once('error',()=>reject(new Error('无法打开文件管理器。')));
     child.once('spawn',()=>{ child.unref(); resolve(); });
   });
@@ -137,11 +131,35 @@ async function changeLibrary(req, route) {
   if (route === 'empty-trash') return emptyTrash(input.keys);
   if (typeof input.id !== 'string') fail('缺少模型 ID');
   const p = project(input.id);
-  if (route === 'reveal') return revealGlb(p,input.version);
+  if (route === 'reveal') {
+    if (Object.keys(input).length !== 1) fail('打开导出文件夹只需项目 ID');
+    return revealExports(p);
+  }
   if (route === 'delete') return trashProject(p,input.updatedAt);
   if (route === 'restore') return restoreProject(p,input.key);
+  if (route === 'shader') {
+    if (input.version || typeof input.enabled!=='boolean') fail('仅可配置当前项目');
+    const lock = p.path('.building');
+    if (lstatSync(lock,{throwIfNoEntry:false})) fail('项目正在构建',409);
+    const fd = openSync(lock,'wx');
+    try {
+      const state = loadState(p);
+      if (state.updatedAt !== input.updatedAt) fail('项目已更新，请刷新后重试',409);
+      const shader = { ...state.shader };
+      if (input.values !== undefined) {
+        const meta = optionalJson(p,outputFiles(p).manifest)?.shader;
+        if (!shader.enabled || !input.enabled || !meta || meta.target!==shader.target) fail('没有可调整的 Shader',409);
+        const bundle = publishedShaders(p,'output/export',meta);
+        tune(bundle.web.effects,input.values,true);
+        shader.values = input.values.map(({name,key,value})=>({name,key,value}));
+      } else if (input.enabled) Object.assign(shader,prepareShader(p,input.target));
+      else shader.enabled = false;
+      update(p,state,{shader});
+      return { shader };
+    } finally { closeSync(fd); unlinkSync(lock); }
+  }
   if (typeof input.displayName !== 'string' || typeof input.brief !== 'string') fail('请填写项目信息');
-  create(p, input.mode, { displayName: input.displayName.trim().slice(0, 64), brief: input.brief.trim().slice(0, 1000) });
+  create(p, input.mode, { displayName: input.displayName.trim().slice(0, 64), brief: input.brief.trim().slice(0, 1000), target:input.target });
   return { id: p.id };
 }
 
@@ -162,7 +180,7 @@ export async function studio(req, res, next) {
   try {
     const [, , route, id, ...parts] = pathname.split('/');
     let result;
-    if (req.method === 'POST' && ['/api/create','/api/delete','/api/restore','/api/reveal','/api/empty-trash'].includes(pathname)) {
+    if (req.method === 'POST' && ['/api/create','/api/delete','/api/restore','/api/reveal','/api/empty-trash','/api/shader'].includes(pathname)) {
       if (req.headers.origin !== 'http://' + host) fail('请求已拒绝', 403);
       result = await changeLibrary(req, route);
     } else if (req.method !== 'GET') fail('不支持的操作', 405);

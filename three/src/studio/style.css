@@ -173,10 +173,10 @@ nav button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;lef
 .mat>svg{margin-left:auto;color:#828996}
 .ball{width:34px;height:34px;flex-shrink:0;border-radius:50%;background:radial-gradient(ellipse at 31% 23%,rgb(255 255 255 / var(--shine)),transparent 43%),radial-gradient(circle at 44% 28%,transparent 10%,#0008 73%,#fff4 107%),var(--base);box-shadow:0 1px 4px #0006,inset 0 0 0 1px #ffffff24,inset -2px -4px 6px #0006}
 .ball.metal{background:radial-gradient(ellipse at 32% 19%,#fff,transparent 30%),linear-gradient(163deg,#7a828e,#eee 33%,#4c5969 49%,#1d212a 51%,#d6dbe5 79%,#757e8c)}
-#actions{padding:var(--pad);display:grid;grid-template-columns:auto auto;gap:7px;border-top:1px solid var(--border)}
-#actions>*{padding-inline:5px;gap:5px;font-size:12px;min-height:38px}
+#actions{padding:var(--pad);display:grid;gap:8px;text-align:center;border-top:1px solid var(--border)}
+#actions p{font-size:12px;line-height:1.5}
+#reveal{min-height:38px}
 @media(min-width:841px) and (max-width:1160px){
-  #actions svg{display:none}
   .library h2{gap:5px}
 }
 footer{height:32px;flex-shrink:0;border-top:1px solid var(--border);background:var(--bg);color:#969daa;padding:0 18px;gap:20px;font-size:11.5px}
@@ -255,8 +255,7 @@ form p{font-size:12px}
   .project .thumb{width:35px;height:26px}
   .project-title{display:flex;align-items:center;gap:9px}
   #center{order:1}
-  #actions{order:2;display:flex;padding:10px 12px}
-  #actions>*{flex:1}
+  #actions{order:2;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));align-items:center;padding:10px 12px}
   #inspector{order:3;display:grid;grid-template-columns:1fr 1fr;gap:5px;overflow:visible}
   #inspector section{min-width:0}
   #materials{border-left:1px solid var(--border);border-top:0}

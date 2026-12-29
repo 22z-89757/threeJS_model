@@ -106,9 +106,9 @@ export function textureView(root) {
   const observer = new ResizeObserver(fit);
   observer.observe(canvas);
   return {
-    show(next) {
+    show(next, initialChannel = 'RGBA') {
       image = next;
-      channel = 'RGBA';
+      channel = initialChannel;
       repeats = 1;
       tile.ariaPressed = 'false';
       root.querySelectorAll('[data-channel]').forEach(b=>b.ariaPressed=String(b.dataset.channel===channel));
